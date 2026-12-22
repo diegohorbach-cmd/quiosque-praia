@@ -169,4 +169,402 @@
       <p class="text-sm text-slate-600">Se o WhatsApp não abriu automaticamente, toque no botão abaixo ou copie a mensagem.</p>
       <pre id="whatsapp-preview" class="text-left text-xs bg-slate-100 p-3 rounded-xl border border-slate-200 whitespace-pre-wrap max-h-48 overflow-y-auto"></pre>
       <div class="grid grid-cols-2 gap-2">
-        <a id="whatsapp-direct-link" target="_blank" rel="noopener"
+        <a id="whatsapp-direct-link" target="_blank" rel="noopener" class="bg-emerald-600 text-white font-bold text-sm py-3 rounded-xl flex items-center justify-center">
+          Abrir WhatsApp
+        </a>
+        <button onclick="closeConfirmation()" class="bg-slate-200 text-slate-800 font-bold text-sm py-3 rounded-xl">
+          Voltar ao Menu
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- TELA 3: MODO DONO (CONFIG + QR CODE) -->
+  <main id="owner-view" class="hidden flex-1 w-full max-w-lg mx-auto px-4 py-5 pb-12 space-y-5">
+    <div class="bg-white rounded-2xl shadow p-5 border border-slate-200 space-y-4 no-print">
+      <h2 class="font-extrabold text-lg text-slate-900">Configurações do Quiosque</h2>
+
+      <div>
+        <label class="block text-xs font-bold text-slate-700 mb-1">Nome do Quiosque</label>
+        <input id="cfg-name" type="text" class="w-full px-3 py-2.5 border border-slate-300 rounded-xl text-sm" />
+      </div>
+
+      <div>
+        <label class="block text-xs font-bold text-slate-700 mb-1">WhatsApp que recebe os pedidos (55 + DDD + número)</label>
+        <input id="cfg-whatsapp" type="tel" placeholder="5551999999999" class="w-full px-3 py-2.5 border border-slate-300 rounded-xl text-sm" />
+      </div>
+
+      <div>
+        <label class="block text-xs font-bold text-slate-700 mb-1">Chave Pix</label>
+        <input id="cfg-pix" type="text" placeholder="CNPJ, telefone, e-mail ou chave aleatória" class="w-full px-3 py-2.5 border border-slate-300 rounded-xl text-sm" />
+      </div>
+
+      <div>
+        <label class="block text-xs font-bold text-slate-700 mb-1">URL pública do app (para o QR Code)</label>
+        <input id="cfg-url" type="url" placeholder="https://seu-usuario.github.io/quiosque-garcom/" class="w-full px-3 py-2.5 border border-slate-300 rounded-xl text-sm" />
+      </div>
+
+      <button onclick="saveOwnerConfig()" class="w-full bg-teal-600 hover:bg-teal-700 text-white font-bold py-3 rounded-xl shadow">
+        Salvar e Atualizar QR Code
+      </button>
+    </div>
+
+    <!-- PLACA QR CODE PARA IMPRESSÃO -->
+    <div class="bg-white rounded-2xl shadow p-6 border-2 border-teal-600 text-center space-y-4">
+      <p class="text-xs font-bold uppercase tracking-wider text-teal-700">Peça direto pelo celular</p>
+      <h3 id="qr-title" class="text-2xl font-extrabold text-slate-900">Quiosque Beira Mar</h3>
+      <div id="qrcode-box" class="flex justify-center p-4 bg-white rounded-xl border border-slate-200 mx-auto w-fit"></div>
+      <p class="text-sm font-semibold text-slate-700">Aponte a câmera, informe seu guarda-sol e faça seu pedido!</p>
+      <p id="qr-url-text" class="text-xs text-slate-400 break-all"></p>
+      <button onclick="window.print()" class="no-print w-full bg-slate-900 text-white font-bold py-3 rounded-xl">
+        Imprimir Placa do QR Code
+      </button>
+    </div>
+  </main>
+
+  <script>
+    // =====================================
+    // DADOS PADRÃO (EDITE QUANDO QUISER)
+    // =====================================
+    const DEFAULT_CONFIG = {
+      name: "Quiosque Beira Mar",
+      whatsapp: "5551999999999",
+      pix: "00.000.000/0001-00",
+      publicUrl: window.location.origin + window.location.pathname
+    };
+
+    const MENU_ITEMS = [
+      { id: 1, category: "Petiscos", name: "Porção de Camarão Frito", desc: "Acompanha limão e molho tártaro (400g)", price: 78.00, icon: "🍤" },
+      { id: 2, category: "Petiscos", name: "Pastel de Queijo (6 un.)", desc: "Crocante, feito na hora", price: 32.00, icon: "🥟" },
+      { id: 3, category: "Petiscos", name: "Isca de Peixe", desc: "Tilápia empanada com molho da casa", price: 58.00, icon: "🐟" },
+      { id: 4, category: "Petiscos", name: "Batata Frita com Cheddar", desc: "Porção bem servida (500g)", price: 38.00, icon: "🍟" },
+      { id: 5, category: "Bebidas", name: "Água de Coco Natural", desc: "Gelada, direto no coco", price: 10.00, icon: "🥥" },
+      { id: 6, category: "Bebidas", name: "Cerveja Lata 350ml", desc: "Bem gelada (Pilsen ou Puro Malte)", price: 9.00, icon: "🍺" },
+      { id: 7, category: "Bebidas", name: "Refrigerante Lata 350ml", desc: "Coca-Cola, Guaraná ou Sprite", price: 8.00, icon: "🥤" },
+      { id: 8, category: "Drinks", name: "Caipirinha de Limão", desc: "Cachaça artesanal, limão e açúcar", price: 24.00, icon: "🍹" },
+      { id: 9, category: "Drinks", name: "Aperol Spritz", desc: "Refrescante, com laranja e espumante", price: 32.00, icon: "🍸" }
+    ];
+
+    // =====================================
+    // ESTADO DA APLICAÇÃO
+    // =====================================
+    let config = JSON.parse(localStorage.getItem("quiosque_config")) || { ...DEFAULT_CONFIG };
+    let customer = {
+      table: sessionStorage.getItem("quiosque_table") || "",
+      phone: localStorage.getItem("quiosque_phone") || ""
+    };
+    let cart = {};
+    let activeCategory = "Todos";
+    let paymentMethod = "pix";
+    let currentView = "checkin";
+
+    // =====================================
+    // INICIALIZAÇÃO
+    // =====================================
+    function init() {
+      document.getElementById("header-kiosk-name").textContent = config.name;
+      document.getElementById("qr-title").textContent = config.name;
+      document.getElementById("pix-key-display").value = config.pix;
+
+      // Preenche telefone salvo
+      if (customer.phone) {
+        document.getElementById("input-phone").value = customer.phone;
+      }
+
+      // Lê ?mesa=XX se existir na URL
+      const params = new URLSearchParams(window.location.search);
+      if (params.get("mesa")) {
+        document.getElementById("input-table").value = params.get("mesa");
+      }
+
+      // Preenche formulário do Modo Dono
+      document.getElementById("cfg-name").value = config.name;
+      document.getElementById("cfg-whatsapp").value = config.whatsapp;
+      document.getElementById("cfg-pix").value = config.pix;
+      document.getElementById("cfg-url").value = config.publicUrl;
+
+      // Listener do Check-in
+      document.getElementById("checkin-form").addEventListener("submit", function (e) {
+        e.preventDefault();
+        const tableVal = document.getElementById("input-table").value.trim();
+        const phoneVal = document.getElementById("input-phone").value.trim();
+        if (!tableVal || !phoneVal) return;
+
+        customer.table = tableVal;
+        customer.phone = phoneVal;
+        sessionStorage.setItem("quiosque_table", tableVal);
+        localStorage.setItem("quiosque_phone", phoneVal);
+
+        document.getElementById("badge-table").textContent = tableVal;
+        document.getElementById("btn-change-table").classList.remove("hidden");
+        showView("menu");
+      });
+
+      renderCategories();
+      renderMenu();
+      updateCartUI();
+      showView("checkin");
+    }
+
+    // =====================================
+    // NAVEGAÇÃO ENTRE TELAS
+    // =====================================
+    function showView(view) {
+      currentView = view;
+      document.getElementById("checkin-view").classList.toggle("hidden", view !== "checkin");
+      document.getElementById("menu-view").classList.toggle("hidden", view !== "menu");
+      document.getElementById("owner-view").classList.toggle("hidden", view !== "owner");
+
+      const btnOwner = document.getElementById("btn-toggle-owner");
+      btnOwner.textContent = view === "owner" ? "Voltar ao App" : "Modo Dono";
+
+      const showCartBar = view === "menu" && getCartCount() > 0;
+      document.getElementById("cart-bar").classList.toggle("hidden", !showCartBar);
+
+      if (view === "owner") {
+        generateQRCode();
+      }
+    }
+
+    function toggleOwnerMode() {
+      if (currentView === "owner") {
+        showView(customer.table ? "menu" : "checkin");
+      } else {
+        showView("owner");
+      }
+    }
+
+    // =====================================
+    // CARDÁPIO
+    // =====================================
+    function renderCategories() {
+      const categories = ["Todos", ...new Set(MENU_ITEMS.map(i => i.category))];
+      const container = document.getElementById("category-tabs");
+      container.innerHTML = categories.map(cat => {
+        const active = cat === activeCategory;
+        return `<button onclick="setCategory('${cat}')" class="px-4 py-1.5 rounded-full text-xs font-bold whitespace-nowrap transition ${
+          active ? "bg-teal-700 text-white shadow-sm" : "bg-white text-slate-700 border border-slate-300"
+        }">${cat}</button>`;
+      }).join("");
+    }
+
+    function setCategory(cat) {
+      activeCategory = cat;
+      renderCategories();
+      renderMenu();
+    }
+
+    function renderMenu() {
+      const query = document.getElementById("search-input").value.toLowerCase().trim();
+      const filtered = MENU_ITEMS.filter(item => {
+        const matchCat = activeCategory === "Todos" || item.category === activeCategory;
+        const matchQuery = !query || item.name.toLowerCase().includes(query) || item.desc.toLowerCase().includes(query);
+        return matchCat && matchQuery;
+      });
+
+      const list = document.getElementById("menu-list");
+      if (filtered.length === 0) {
+        list.innerHTML = `<div class="text-center py-10 text-slate-500 text-sm">Nenhum item encontrado.</div>`;
+        return;
+      }
+
+      list.innerHTML = filtered.map(item => {
+        const qty = cart[item.id] || 0;
+        return `
+          <div class="bg-white rounded-2xl p-3.5 shadow-sm border border-slate-200 flex items-center gap-3">
+            <div class="w-14 h-14 bg-slate-100 rounded-xl flex items-center justify-center text-3xl shrink-0">${item.icon}</div>
+            <div class="flex-1 min-w-0">
+              <h4 class="font-bold text-slate-900 text-sm leading-tight">${item.name}</h4>
+              <p class="text-xs text-slate-500 mt-0.5 line-clamp-2">${item.desc}</p>
+              <p class="font-extrabold text-teal-700 text-sm mt-1">R$ ${formatBRL(item.price)}</p>
+            </div>
+            <div class="shrink-0">
+              ${qty === 0
+                ? `<button onclick="changeQty(${item.id}, 1)" class="w-10 h-10 rounded-xl bg-teal-600 text-white font-bold text-xl shadow-sm active:scale-95">+</button>`
+                : `<div class="flex items-center gap-1.5 bg-slate-100 rounded-xl p-1 border border-slate-200">
+                    <button onclick="changeQty(${item.id}, -1)" class="w-7 h-7 rounded-lg bg-white font-bold text-slate-800 shadow-sm">-</button>
+                    <span class="font-bold text-sm w-5 text-center">${qty}</span>
+                    <button onclick="changeQty(${item.id}, 1)" class="w-7 h-7 rounded-lg bg-teal-600 text-white font-bold shadow-sm">+</button>
+                  </div>`
+              }
+            </div>
+          </div>`;
+      }).join("");
+    }
+
+    // =====================================
+    // CARRINHO E CHECKOUT
+    // =====================================
+    function changeQty(id, delta) {
+      const next = (cart[id] || 0) + delta;
+      if (next <= 0) delete cart[id];
+      else cart[id] = next;
+      renderMenu();
+      updateCartUI();
+      if (!document.getElementById("cart-modal").classList.contains("hidden")) {
+        renderCartItems();
+      }
+    }
+
+    function getCartCount() {
+      return Object.values(cart).reduce((a, b) => a + b, 0);
+    }
+
+    function getCartTotal() {
+      return Object.entries(cart).reduce((sum, [id, qty]) => {
+        const item = MENU_ITEMS.find(i => i.id == id);
+        return sum + (item ? item.price * qty : 0);
+      }, 0);
+    }
+
+    function updateCartUI() {
+      const count = getCartCount();
+      const total = getCartTotal();
+      document.getElementById("cart-count-badge").textContent = count;
+      document.getElementById("cart-total-bar").textContent = "R$ " + formatBRL(total);
+      document.getElementById("checkout-total").textContent = "R$ " + formatBRL(total);
+      document.getElementById("cart-bar").classList.toggle("hidden", currentView !== "menu" || count === 0);
+    }
+
+    function openCart() {
+      if (getCartCount() === 0) return;
+      document.getElementById("modal-table").textContent = customer.table;
+      document.getElementById("modal-phone").textContent = customer.phone;
+      renderCartItems();
+      document.getElementById("cart-modal").classList.remove("hidden");
+    }
+
+    function closeCart() {
+      document.getElementById("cart-modal").classList.add("hidden");
+    }
+
+    function renderCartItems() {
+      const container = document.getElementById("cart-items-container");
+      const entries = Object.entries(cart);
+      if (entries.length === 0) {
+        closeCart();
+        return;
+      }
+      container.innerHTML = entries.map(([id, qty]) => {
+        const item = MENU_ITEMS.find(i => i.id == id);
+        return `
+          <div class="flex items-center justify-between gap-2 pb-2 border-b border-slate-100">
+            <div class="min-w-0">
+              <p class="font-bold text-sm text-slate-900 truncate">${item.name}</p>
+              <p class="text-xs text-slate-500">R$ ${formatBRL(item.price)} cada</p>
+            </div>
+            <div class="flex items-center gap-2 shrink-0">
+              <span class="font-bold text-sm text-teal-700">R$ ${formatBRL(item.price * qty)}</span>
+              <div class="flex items-center gap-1 bg-slate-100 rounded-lg p-0.5">
+                <button onclick="changeQty(${item.id}, -1)" class="w-6 h-6 rounded bg-white font-bold text-xs">-</button>
+                <span class="text-xs font-bold w-4 text-center">${qty}</span>
+                <button onclick="changeQty(${item.id}, 1)" class="w-6 h-6 rounded bg-teal-600 text-white font-bold text-xs">+</button>
+              </div>
+            </div>
+          </div>`;
+      }).join("");
+      document.getElementById("checkout-total").textContent = "R$ " + formatBRL(getCartTotal());
+    }
+
+    function setPaymentMethod(method) {
+      paymentMethod = method;
+      const isPix = method === "pix";
+      document.getElementById("pix-box").classList.toggle("hidden", !isPix);
+      document.getElementById("pay-pix-btn").className = isPix
+        ? "py-2.5 px-3 rounded-xl text-xs font-bold border-2 border-teal-600 bg-teal-50 text-teal-800"
+        : "py-2.5 px-3 rounded-xl text-xs font-bold border-2 border-slate-300 bg-white text-slate-700";
+      document.getElementById("pay-later-btn").className = !isPix
+        ? "py-2.5 px-3 rounded-xl text-xs font-bold border-2 border-teal-600 bg-teal-50 text-teal-800"
+        : "py-2.5 px-3 rounded-xl text-xs font-bold border-2 border-slate-300 bg-white text-slate-700";
+    }
+
+    function copyPixKey() {
+      const key = config.pix;
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(key);
+      } else {
+        const input = document.getElementById("pix-key-display");
+        input.select();
+        document.execCommand("copy");
+      }
+      const fb = document.getElementById("pix-copy-feedback");
+      fb.classList.remove("hidden");
+      setTimeout(() => fb.classList.add("hidden"), 2500);
+    }
+
+    function sendOrder() {
+      const notes = document.getElementById("order-notes").value.trim();
+      const lines = [
+        `*NOVO PEDIDO - ${config.name}*`,
+        `⛱️ *Guarda-sol / Mesa:* ${customer.table}`,
+        `📱 *WhatsApp:* ${customer.phone}`,
+        `--------------------`
+      ];
+
+      Object.entries(cart).forEach(([id, qty]) => {
+        const item = MENU_ITEMS.find(i => i.id == id);
+        lines.push(`${qty}x ${item.name} - R$ ${formatBRL(item.price * qty)}`);
+      });
+
+      lines.push(`--------------------`);
+      lines.push(`*TOTAL: R$ ${formatBRL(getCartTotal())}*`);
+      lines.push(`💳 *Pagamento:* ${paymentMethod === "pix" ? "Pix (enviando comprovante)" : "Na entrega/saída"}`);
+      if (notes) lines.push(`📝 *Obs:* ${notes}`);
+
+      const message = lines.join("\n");
+      const cleanPhone = config.whatsapp.replace(/\D/g, "");
+      const waUrl = `https://wa.me/${cleanPhone}?text=${encodeURIComponent(message)}`;
+
+      document.getElementById("whatsapp-preview").textContent = message;
+      document.getElementById("whatsapp-direct-link").href = waUrl;
+
+      closeCart();
+      document.getElementById("confirmation-modal").classList.remove("hidden");
+      window.open(waUrl, "_blank");
+    }
+
+    function closeConfirmation() {
+      document.getElementById("confirmation-modal").classList.add("hidden");
+    }
+
+    // =====================================
+    // MODO DONO & QR CODE
+    // =====================================
+    function saveOwnerConfig() {
+      config.name = document.getElementById("cfg-name").value.trim() || DEFAULT_CONFIG.name;
+      config.whatsapp = document.getElementById("cfg-whatsapp").value.replace(/\D/g, "") || DEFAULT_CONFIG.whatsapp;
+      config.pix = document.getElementById("cfg-pix").value.trim() || DEFAULT_CONFIG.pix;
+      config.publicUrl = document.getElementById("cfg-url").value.trim() || DEFAULT_CONFIG.publicUrl;
+
+      localStorage.setItem("quiosque_config", JSON.stringify(config));
+      document.getElementById("header-kiosk-name").textContent = config.name;
+      document.getElementById("qr-title").textContent = config.name;
+      document.getElementById("pix-key-display").value = config.pix;
+
+      generateQRCode();
+      alert("Configurações salvas e QR Code atualizado!");
+    }
+
+    function generateQRCode() {
+      const box = document.getElementById("qrcode-box");
+      box.innerHTML = "";
+      const url = config.publicUrl || window.location.href;
+      document.getElementById("qr-url-text").textContent = url;
+      if (typeof QRCode !== "undefined") {
+        new QRCode(box, {
+          text: url,
+          width: 200,
+          height: 200,
+          correctLevel: QRCode.CorrectLevel.H
+        });
+      }
+    }
+
+    function formatBRL(val) {
+      return val.toFixed(2).replace(".", ",");
+    }
+
+    init();
+  </script>
+</body>
+</html>
